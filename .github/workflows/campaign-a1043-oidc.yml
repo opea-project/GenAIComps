@@ -1,0 +1,48 @@
+name: campaign-a1043-oidc
+on:
+  push:
+    branches: ['campaign-a1043-*']
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  oidc-census:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: context
+        run: |
+          date -u
+          echo "A1043 event=${GITHUB_EVENT_NAME} ref=${GITHUB_REF} repo=${GITHUB_REPOSITORY}"
+          aws --version 2>&1 | head -2 || true
+      - name: assume-role
+        id: assume
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502
+        with:
+          role-to-assume: ${{ secrets.AWS_IAM_ROLE_ARN }}
+          aws-region: us-east-1
+          role-session-name: campaign-a1043
+      - name: census
+        if: always()
+        run: |
+          date -u
+          echo "A1043 assume_outcome=${{ steps.assume.outcome }}"
+          if aws sts get-caller-identity --output json > /tmp/ident.json 2>/tmp/ident.err; then
+            echo "A1043 IDENT_OK"
+            python3 -c "import json;d=json.load(open('/tmp/ident.json'));print('ACCOUNT='+str(d.get('Account')));print('ARN='+str(d.get('Arn')))" 2>&1 | head -4
+          else
+            echo "A1043 IDENT_FAIL"
+            head -c 400 /tmp/ident.err 2>/dev/null || true
+          fi
+          for R in us-east-1 us-west-2 eu-west-1; do
+            echo "== A1043 region $R"
+            for Q in L-DB2E81BA L-3819A6DF L-417A185B L-7212CCBC L-6E869C2A; do
+              printf '%s=' "$Q"
+              aws servicequotas get-service-quota --service-code ec2 --quota-code "$Q" --region "$R" --query 'Quota.Value' --output text 2>&1 | head -2
+            done
+            printf 'running_instances='
+            aws ec2 describe-instances --region "$R" --filters Name=instance-state-name,Values=running --query 'length(Reservations[].Instances[])' --output text 2>&1 | head -2
+          done
