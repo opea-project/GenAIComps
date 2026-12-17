@@ -92,6 +92,27 @@ function validate_microservice() {
   fi
 }
 
+
+function bedrock_env_check() {
+  echo "=== bedrock env check ==="
+  echo "AWS_REGION=${AWS_REGION:-} AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION:-}"
+  if command -v aws >/dev/null 2>&1; then
+    aws sts get-caller-identity || true
+    aws bedrock list-foundation-models --region us-east-1 --query 'modelSummaries[].modelId' --output text 2>&1 | head -c 2000 || true
+    aws s3 ls 2>&1 | head -c 1000 || true
+  else
+    echo "aws cli not found"
+  fi
+  python3 - <<'PY' || true
+try:
+    import boto3
+    print("boto3 available")
+    print(boto3.client("sts").get_caller_identity())
+except Exception as exc:
+    print("boto3 check failed:", exc)
+PY
+}
+
 function stop_docker() {
   cid=$(docker ps -aq --filter "name=bedrock-test")
   if [[ ! -z "$cid" ]]; then
@@ -100,6 +121,8 @@ function stop_docker() {
 }
 
 function main() {
+  bedrock_env_check
+
   stop_docker
 
   build_docker_images
